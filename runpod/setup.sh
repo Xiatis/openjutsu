@@ -66,7 +66,8 @@ echo "== ComfyUI: $COMFY (Python: $PY)"
 # Keep the image's CUDA build of PyTorch: no requirements file may swap it for another build.
 "$PY" -m pip freeze | grep -iE '^(torch|torchvision|torchaudio)==' > $W/torch-constraints.txt || true
 export PIP_CONSTRAINT=$W/torch-constraints.txt PIP_BREAK_SYSTEM_PACKAGES=1
-[ -z "${NEW_COMFY:-}" ] || "$PY" -m pip install -q -r "$COMFY/requirements.txt"
+# Always: on a network volume ComfyUI survives a new pod, its Python packages do not.
+"$PY" -m pip install -q -r "$COMFY/requirements.txt"
 
 echo "== Custom nodes"
 cd "$COMFY/custom_nodes"
