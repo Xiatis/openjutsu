@@ -95,7 +95,7 @@ for repo in Kosinkadink/ComfyUI-VideoHelperSuite kijai/ComfyUI-KJNodes D3voz/com
 done
 "$PY" -m pip install -q -r ComfyUI-VideoHelperSuite/requirements.txt -r ComfyUI-KJNodes/requirements.txt -r ComfyUI-Fantastic-MiniMaxH3-PromptBuilder/requirements.txt
 
-echo "== Models (about 61 GB; SAM is not needed with a mask video)"
+echo "== Models (about 61 GB)"
 download() { # folder, Hugging Face repo, path in the repo
   local dir="$COMFY/models/$1" file; file=$(basename "$3")
   mkdir -p "$dir"
@@ -113,6 +113,8 @@ ln -sf qwen3vl_32b_minimax_h3_int8_convrot.safetensors "$COMFY/models/text_encod
 download text_encoders Comfy-Org/Qwen3-VL text_encoders/qwen3vl_8b_int8_convrot.safetensors
 download vae Comfy-Org/MiniMax-H3 vae/minimax_h3_video_vae_int8_convrot.safetensors
 download vae Comfy-Org/MiniMax-H3 vae/minimax_h3_audio_vae_fp32.safetensors
+# SAM 3.1, for the tabs that track people themselves (Advanced, Object swap, Simple without a mask video).
+download checkpoints Comfy-Org/sam3.1 checkpoints/sam3.1_multiplex_fp16.safetensors
 
 echo "== Node.js 22"
 if ! node -e 'process.exit(+process.versions.node.split(".")[0] >= 22 ? 0 : 1)' 2>/dev/null; then
