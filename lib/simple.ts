@@ -81,6 +81,7 @@ export type SimpleSettings = {
   target: string; // what SAM tracks; the biggest one is replaced ("person", "cat", ...)
   seed: number;
   clipSeconds: number;
+  maskVideo?: boolean; // a black-and-white mask video replaces SAM (lib/custommask.ts)
 };
 
 type MaskNodes = { target: string; hat: string[]; growMask: string; peopleMask: string };

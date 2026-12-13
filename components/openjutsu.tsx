@@ -236,6 +236,8 @@ export function Openjutsu() {
   const [resolution, setResolution] = useState<Resolution>("736p");
   const [customSize, setCustomSize] = useState<Size>({ width: 1248, height: 736 });
   const [hatFix, setHatFix] = useState(false);
+  // Simple: a black-and-white mask video (white = the character) replaces SAM; it must match the source frame for frame
+  const [maskVideo, setMaskVideo] = useState<{ file: File; duration: number } | null>(null);
   const [noLipSync, setNoLipSync] = useState(false);
   const [margin, setMargin] = useState<Margin>("normal");
   const [target, setTarget] = useState(DEFAULT_TARGET);
@@ -422,6 +424,19 @@ export function Openjutsu() {
     probe.src = url;
   }
 
+  function chooseMaskVideo(files: File[]) {
+    const file = files[0];
+    if (!file) return;
+    setMaskVideo({ file, duration: 0 });
+    const url = URL.createObjectURL(file), probe = document.createElement("video");
+    probe.preload = "metadata";
+    probe.onloadedmetadata = () => {
+      setMaskVideo((current) => (current?.file === file ? { file, duration: Number.isFinite(probe.duration) ? probe.duration : 0 } : current));
+      URL.revokeObjectURL(url);
+    };
+    probe.src = url;
+  }
+
   function choosePart(start: number, length: number) {
     const duration = video?.duration ?? 0;
     const next = { start: Math.min(Math.max(0, start), duration - length), length };
@@ -476,6 +491,8 @@ export function Openjutsu() {
   const resolutionField = typeof resolution === "object" ? `${resolution.width}x${resolution.height}` : resolution;
   useEffect(() => { setPlacement([]); setPaint([]); }, [video?.url, resolutionField, whole, part.start, part.length]);
   useEffect(() => setPaint([]), [editTarget]);
+  useEffect(() => setMaskVideo(null), [video?.url]);
+  const maskMismatch = !!maskVideo && !!video?.duration && (!maskVideo.duration || Math.abs(maskVideo.duration - video.duration) > 1.5 / 24);
   // A montage render masks with the tracks Find people saved, so it must use the frames Find people saw.
   const frames = video ? `${video.file.name}:${video.file.size} ${whole ? "whole" : `${part.start.toFixed(2)}+${part.length.toFixed(2)}`} ${typeof resolution === "object" ? resolutionField : ""}` : "";
   // A job reopened from Recent jobs may have used another video, part or size than the one loaded now.
@@ -526,6 +543,7 @@ export function Openjutsu() {
       form.set("role", character.role);
     }
     if (kind === "simple") {
+      if (maskVideo) form.set("mask_video", maskVideo.file);
       form.set("resolution", resolutionField);
       form.set("seed", String(seed));
       form.set("clip_seconds", String(clipSeconds));
@@ -610,7 +628,7 @@ export function Openjutsu() {
     const shared = { resolution, motion, hatFix, noLipSync, margin, seed, clipSeconds };
     const selectedModel = { model, loras: enabledLoras, steps, describer, textEncoder, videoVae, audioVae, acceleration: selectedAcceleration };
     let selection: SetupRequest;
-    if (kind === "simple") selection = { kind, settings: { ...shared, role: character?.role ?? "", target: String(form.get("target")) }, model: selectedModel };
+    if (kind === "simple") selection = { kind, settings: { ...shared, role: character?.role ?? "", target: String(form.get("target")), ...(maskVideo ? { maskVideo: true } : {}) }, model: selectedModel };
     else if (kind === "advanced" || kind === "advanced_maxq") selection = { kind, settings: { ...shared, roles: shown.map((c) => c.role) }, pictures: shown.length, model: selectedModel };
     else if (kind === "montage") selection = { kind, settings: { ...shared, roles: shown.map((c) => c.role) }, pictures: shown.length, review: review ?? null, model: selectedModel };
     else if (kind === "object") selection = { kind, settings: { ...shared, mode: editMode as EditMode, target: String(form.get("target")), changeTo, biggestOnly, keepOutline,
@@ -764,7 +782,7 @@ export function Openjutsu() {
         <RunView
           run={run} job={job} progress={progress} preview={preview} streamError={streamError} now={now}
           before={video && same ? { url: video.url, start: whole ? 0 : part.start } : null}
-          onCancel={cancel} onReset={reset} onFix={fixResult} onGenerate={!video || !same || submitting ? null : mode === "simple" && character ? () => submit("simple") : run.kind === "fit" && ready ? () => submit("object") : null}
+          onCancel={cancel} onReset={reset} onFix={fixResult} onGenerate={!video || !same || submitting ? null : mode === "simple" && character && !maskMismatch ? () => submit("simple") : run.kind === "fit" && ready ? () => submit("object") : null}
           onUseBox={video && same ? (box) => { setPlacement([{ frame: Math.round((whole ? 0 : part.start) * 24), ...box }]); reset(); } : null}
           margin={margin} onMargin={setMargin} onRecheck={video && !submitting ? () => submit("mask") : null}
           photos={shown.map((c) => c.url)}
@@ -1015,13 +1033,20 @@ export function Openjutsu() {
                 <i aria-hidden />
               </label>
             )}
-            {mode === "simple" && (
+            {mode === "simple" && <div className="setting">
+              <span>Mask video (optional) <small>Black and white, the same length as the source: white is the character to replace, black stays. It replaces SAM's tracking; Mask margin still grows it.</small></span>
+              {maskVideo
+                ? <div className="row"><span>{maskVideo.file.name}{maskVideo.duration ? ` · ${maskVideo.duration.toFixed(2)} s` : ""}</span><button className="secondary" onClick={() => setMaskVideo(null)}>Remove</button></div>
+                : <DropZone accept="video/*,.mkv" onFiles={chooseMaskVideo}><strong>Drop a mask video</strong><span>or click to browse</span></DropZone>}
+              {maskMismatch && video && <p className="error">{maskVideo?.duration ? `The mask video is ${maskVideo.duration.toFixed(2)} s but the source is ${video.duration.toFixed(2)} s. They must match frame for frame.` : "Reading the mask video…"}</p>}
+            </div>}
+            {mode === "simple" && !maskVideo && (
               <div className="setting">
                 <span>What to replace <small>What SAM tracks, in English: person, cat, dog, or a short description such as “black and white cat”. The biggest match is replaced.</small></span>
                 <input className="target-input" aria-label="What to replace" placeholder={DEFAULT_TARGET} value={target} onChange={(event) => setTarget(event.target.value)} />
               </div>
             )}
-            {(mode === "simple" || mode === "advanced") && <label className="setting toggle">
+            {((mode === "simple" && !maskVideo) || mode === "advanced") && <label className="setting toggle">
               <span>Hat fix <small>Also replaces hats{mode === "advanced" ? " worn by the people being replaced" : ""} (about 45 s more per clip).</small></span>
               <input type="checkbox" checked={hatFix} onChange={(event) => setHatFix(event.target.checked)} />
               <i aria-hidden />
@@ -1149,7 +1174,7 @@ export function Openjutsu() {
 
           <div className="go">
             <div className="row">
-              {mode === "simple" && <button className="secondary" disabled={!video || submitting} onClick={() => submit("mask")}>Check mask</button>}
+              {mode === "simple" && !maskVideo && <button className="secondary" disabled={!video || submitting} onClick={() => submit("mask")}>Check mask</button>}
               {mode === "object" && editMode === "add" && <button className="secondary" disabled={!video || !placement.length || submitting} onClick={() => submit("fit")}>Check fit</button>}
               {mode === "advanced" && montage ? (<>
                 <button className="secondary" disabled={!video || !character || submitting} onClick={() => submit("people")}>Find people</button>

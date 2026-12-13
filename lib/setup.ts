@@ -5,6 +5,7 @@ import { pruneFace, type FaceSettings } from "./face.ts";
 import { applyDescriber, applyModel, type ModelSettings } from "./model.ts";
 import { PEOPLE_NODES, pruneMontage, type Review } from "./montage.ts";
 import { pruneObject, type ObjectSettings } from "./object.ts";
+import { useMaskVideo } from "./custommask.ts";
 import { cropSource, pruneMask, pruneSimple, type ApiGraph, type Margin, type Resolution, type SimpleSettings } from "./simple.ts";
 
 export type SetupRequest =
@@ -58,7 +59,10 @@ const MODEL_INPUTS: Record<string, Record<string, string>> = {
 
 export function setupGraph(source: ApiGraph, selection: SetupRequest): ApiGraph {
   let graph: ApiGraph;
-  if (selection.kind === "simple") graph = pruneSimple(source, selection.settings);
+  if (selection.kind === "simple") {
+    graph = pruneSimple(source, selection.settings);
+    if (selection.settings.maskVideo) graph = useMaskVideo(graph);
+  }
   else if (selection.kind === "object") graph = pruneObject(source, selection.picture, selection.settings);
   else if (selection.kind === "face") graph = pruneFace(source, selection.settings);
   else if (selection.kind === "color") graph = pruneColor(source, selection.settings);

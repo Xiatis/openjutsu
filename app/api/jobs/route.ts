@@ -14,6 +14,7 @@ export const runtime = "nodejs";
 const FILE_CHECKS = {
   video: { signature: VIDEO_SIGNATURE, error: "The source must be an MP4, MOV, MKV, WebM or AVI video." },
   picture: { signature: IMAGE_SIGNATURE, error: "Photos must be PNG, JPEG or WebP images." },
+  mask_video: { signature: VIDEO_SIGNATURE, error: "The mask must be an MP4, MOV, MKV, WebM or AVI video." },
 };
 
 function parseVideo(form: FormData) {
@@ -161,7 +162,10 @@ function parseColor(form: FormData): ColorSettings {
 function parseSimple(form: FormData) {
   const picture = parsePicture(form.get("picture"));
   const settings: SimpleSettings = { role: String(form.get("role") ?? "").slice(0, 200), noLipSync: form.get("no_lip_sync") === "true", ...parseRun(form), ...parseMask(form) };
-  return { picture, settings };
+  const mask = form.get("mask_video");
+  const maskVideo = mask instanceof StoredFile && mask.size > 0 ? mask : undefined;
+  if (maskVideo) settings.maskVideo = true;
+  return { picture, settings, maskVideo };
 }
 
 function parseAdvanced(form: FormData) {
@@ -261,9 +265,9 @@ async function submitForm(form: FormData) {
       const model = parseModel(form, await listModels());
       submit = () => submitMontage(video, section, pictures, settings, review, model);
     } else if (mode === "simple") {
-      const { picture, settings } = parseSimple(form);
+      const { picture, settings, maskVideo } = parseSimple(form);
       const model = parseModel(form, await listModels());
-      submit = () => submitSimple(video, section, picture, settings, model);
+      submit = () => submitSimple(video, section, picture, settings, model, maskVideo);
     } else if (mode === "advanced") {
       const { pictures, maxQuality, settings } = parseAdvanced(form);
       const model = parseModel(form, await listModels());

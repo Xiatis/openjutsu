@@ -10,6 +10,7 @@ import { applyDescriber, applyModel, type ModelFiles, type ModelSettings } from 
 import { OBJECT_PICTURE, OBJECT_VIDEO, pruneFit, pruneObject, type ObjectSettings, type PlacementKeyframe } from "./object.ts";
 import { FACE_PICTURE, FACE_VIDEO, pruneFace, type FaceSettings } from "./face.ts";
 import { COLOR_VIDEO, pruneColor, type ColorSettings } from "./color.ts";
+import { MASK_VIDEO, fileHash, useMaskVideo } from "./custommask.ts";
 import { PEOPLE_NODES, peopleRoles, pruneMontage, type Review } from "./montage.ts";
 
 export type PublicJob = {
@@ -151,14 +152,17 @@ async function submit(comfy: Comfy, workflow: Workflow) {
   }
 }
 
-export async function submitSimple(video: StoredFile, section: Section, picture: StoredFile, settings: SimpleSettings, model: ModelSettings) {
+export async function submitSimple(video: StoredFile, section: Section, picture: StoredFile, settings: SimpleSettings, model: ModelSettings, maskVideo?: StoredFile) {
   const comfy = client();
-  const graph = pruneSimple(await loadGraph("simple"), settings);
+  let graph = pruneSimple(await loadGraph("simple"), settings);
+  if (maskVideo) graph = useMaskVideo(graph, await fileHash(maskVideo.path));
   applyModel(graph, model);
   setSection(graph, NODES.video, section);
+  if (maskVideo) setSection(graph, MASK_VIDEO, section);
   const workflow = comfy.workflows.fromJson(graph);
   workflow.setInput(NODES.video, "video", upload(comfy, video));
   workflow.setInput(NODES.picture, "image", upload(comfy, picture));
+  if (maskVideo) workflow.setInput(MASK_VIDEO, "video", upload(comfy, maskVideo));
   return submit(comfy, workflow);
 }
 
