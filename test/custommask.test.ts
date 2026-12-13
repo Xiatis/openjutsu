@@ -12,7 +12,8 @@ test("the mask video replaces every SAM node, in the export and after pruning", 
   for (const g of [useMaskVideo(graph), useMaskVideo(pruned)]) {
     assert.deepEqual(Object.values(g).filter((n) => /^SAM3|^H3PeopleMask$|^CheckpointLoaderSimple$/.test(n.class_type)), []);
     assert.equal(g[MASK_VIDEO].class_type, "VHS_LoadVideo");
-    assert.deepEqual(g[NODES.growMask].inputs.mask, ["mask_clip_mask", 0]);
+    assert.deepEqual(g[NODES.growMask].inputs.mask, ["mask_edit", 0]); // with the corner dot, never empty
+    assert.deepEqual(g.mask_edit_frames.inputs, { image1: ["mask_first_dot", 0], image2: ["mask_rest", 0] });
     assert.deepEqual([g["41"].inputs.mask, g["41"].inputs.faces], [["mask_clip_mask", 0], undefined]);
     assert.deepEqual(g.mask_clip.inputs, { image: ["mask_scaled", 0], batch_index: ["33", 1], length: ["29", 6] });
   }

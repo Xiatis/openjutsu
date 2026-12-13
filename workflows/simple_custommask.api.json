@@ -572,7 +572,7 @@
       "decay_factor": 1,
       "fill_holes": true,
       "mask": [
-        "mask_clip_mask",
+        "mask_edit",
         0
       ]
     },
@@ -1109,6 +1109,94 @@
     },
     "_meta": {
       "title": "Character mask"
+    }
+  },
+  "mask_first": {
+    "class_type": "ImageFromBatch",
+    "inputs": {
+      "image": [
+        "mask_clip",
+        0
+      ],
+      "batch_index": 0,
+      "length": 1
+    },
+    "_meta": {
+      "title": "Mask, first frame"
+    }
+  },
+  "mask_rest": {
+    "class_type": "ImageFromBatch",
+    "inputs": {
+      "image": [
+        "mask_clip",
+        0
+      ],
+      "batch_index": 1,
+      "length": 4096
+    },
+    "_meta": {
+      "title": "Mask, other frames"
+    }
+  },
+  "mask_dot": {
+    "class_type": "EmptyImage",
+    "inputs": {
+      "width": 2,
+      "height": 2,
+      "batch_size": 1,
+      "color": 16777215
+    },
+    "_meta": {
+      "title": "Corner dot"
+    }
+  },
+  "mask_first_dot": {
+    "class_type": "ImageCompositeMasked",
+    "inputs": {
+      "destination": [
+        "mask_first",
+        0
+      ],
+      "source": [
+        "mask_dot",
+        0
+      ],
+      "x": 0,
+      "y": 0,
+      "resize_source": false
+    },
+    "_meta": {
+      "title": "First frame + corner dot (never an empty edit)"
+    }
+  },
+  "mask_edit_frames": {
+    "class_type": "ImageBatch",
+    "inputs": {
+      "image1": [
+        "mask_first_dot",
+        0
+      ],
+      "image2": [
+        "mask_rest",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Edit mask frames"
+    }
+  },
+  "mask_edit": {
+    "class_type": "ImageToMask",
+    "inputs": {
+      "image": [
+        "mask_edit_frames",
+        0
+      ],
+      "channel": "red"
+    },
+    "_meta": {
+      "title": "Edit mask"
     }
   },
   "mask_run_name": {

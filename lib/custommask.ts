@@ -32,9 +32,21 @@ export function useMaskVideo(source: ApiGraph, version = "v1"): ApiGraph {
     _meta: { title: "Mask frames for this clip" } };
   graph.mask_clip_mask = { class_type: "ImageToMask", inputs: { image: ["mask_clip", 0], channel: "red" }, _meta: { title: "Character mask" } };
 
-  const mask: [string, number] = ["mask_clip_mask", 0];
-  graph[NODES.growMask].inputs.mask = mask;
+  // The edit latent refuses a clip whose mask is empty on every frame (no character in it), so the edit mask gets a
+  // 2 px dot in the corner of each clip's first frame. From clip 2 on that frame is in the overlap held from the clip
+  // before, so the dot changes nothing; in clip 1 a small corner is redrawn for a few frames.
+  // ponytail: ImageBatch is deprecated in favour of BatchImagesNode; swap it in when ImageBatch goes.
+  graph.mask_first = { class_type: "ImageFromBatch", inputs: { image: ["mask_clip", 0], batch_index: 0, length: 1 }, _meta: { title: "Mask, first frame" } };
+  graph.mask_rest = { class_type: "ImageFromBatch", inputs: { image: ["mask_clip", 0], batch_index: 1, length: 4096 }, _meta: { title: "Mask, other frames" } };
+  graph.mask_dot = { class_type: "EmptyImage", inputs: { width: 2, height: 2, batch_size: 1, color: 0xffffff }, _meta: { title: "Corner dot" } };
+  graph.mask_first_dot = { class_type: "ImageCompositeMasked", inputs: { destination: ["mask_first", 0], source: ["mask_dot", 0], x: 0, y: 0, resize_source: false },
+    _meta: { title: "First frame + corner dot (never an empty edit)" } };
+  graph.mask_edit_frames = { class_type: "ImageBatch", inputs: { image1: ["mask_first_dot", 0], image2: ["mask_rest", 0] }, _meta: { title: "Edit mask frames" } };
+  graph.mask_edit = { class_type: "ImageToMask", inputs: { image: ["mask_edit_frames", 0], channel: "red" }, _meta: { title: "Edit mask" } };
+
+  graph[NODES.growMask].inputs.mask = ["mask_edit", 0];
   // size only sets the mannequin's blur; the whole mask as size means the soft (close-up) blur, as Object swap's Background mode does
+  const mask: [string, number] = ["mask_clip_mask", 0];
   graph[MANNEQUIN].inputs.mask = mask;
   graph[MANNEQUIN].inputs.size = mask;
   // The Swap Plan's run name does not know the mask, so a changed mask must not resume from clips made with the old one.
