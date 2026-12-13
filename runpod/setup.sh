@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Openjutsu (mask-video fork) on a RunPod pod that already runs ComfyUI on port 8188.
+#
+#   1. Install (custom nodes, models, Node.js, the proxy, the app):
+#        curl -fsSL https://raw.githubusercontent.com/Xiatis/openjutsu/manual-mask/runpod/setup.sh -o /workspace/setup.sh && bash /workspace/setup.sh
+#   2. Restart ComfyUI so it loads the new custom nodes (the script says when).
+#   3. Start the proxy and the app (also after every pod restart):
+#        bash /workspace/setup.sh start
+#
+# Everything goes under /workspace, so it survives pod restarts. Running it again skips finished downloads and clones.
+# The app listens on port 3000 with a password; expose HTTP port 3000 in the pod settings and open it from Connect.
+set -euo pipefail
+
+W=/workspace
+APP=$W/openjutsu
+NODE_DIR=$W/node
+PROXY_VENV=$W/.venv-proxy
+export PATH="$NODE_DIR/bin:$PROXY_VENV/bin:$PATH"
+
+COMFY="${COMFY:-}"
+if [ -z "$COMFY" ]; then
+  for d in $W/ComfyUI $W/comfyui /ComfyUI /comfyui; do [ -f "$d/main.py" ] && COMFY=$d && break; done
+fi
+if [ -z "$COMFY" ] || [ ! -f "$COMFY/main.py" ]; then echo "ComfyUI not found. Run again as: COMFY=/path/to/ComfyUI bash $0"; exit 1; fi
+
+# ComfyUI's own Python, for the custom nodes' requirements.
+PY="${PY:-}"
+if [ -z "$PY" ]; then
+  for p in "$COMFY/venv/bin/python" "$COMFY/.venv/bin/python" $W/venv/bin/python $W/.venv/bin/python; do [ -x "$p" ] && PY=$p && break; done
+  PY=${PY:-python3}
+fi
+
+comfy_has() { curl -s -m 10 "http://127.0.0.1:8188/object_info/$1" | grep -q "\"$1\""; }
+
+start() {
+  comfy_has H3OneClickSwapPlan || { echo "ComfyUI on 127.0.0.1:8188 is not running or has not loaded the custom nodes yet. Restart ComfyUI, then run: bash $0 start"; exit 1; }
+  pkill -f "comfy-api-proxy run" 2>/dev/null || true
+  pkill -f "next start" 2>/dev/null || true
+  nohup comfy-api-proxy run --max-upload-mb 500 > $W/proxy.log 2>&1 &
+  cd "$APP"
+  nohup npx next start --hostname 0.0.0.0 -p 3000 > $W/openjutsu.log 2>&1 &
+  sleep 5
+  echo
+  echo "Openjutsu is starting on port 3000 (logs: $W/openjutsu.log, $W/proxy.log)."
+  echo "Open it from RunPod: Connect -> HTTP Service [Port 3000]. Username: openjutsu  Password: $(grep '^OPENJUTSU_PASSWORD=' "$APP/.env.local" | cut -d= -f2)"
+}
+
+if [ "${1:-}" = "start" ]; then start; exit 0; fi
+
+echo "== ComfyUI: $COMFY (Python: $PY)"
+
+echo "== Custom nodes"
+cd "$COMFY/custom_nodes"
+for repo in Kosinkadink/ComfyUI-VideoHelperSuite kijai/ComfyUI-KJNodes D3voz/comfyui-h3-oneclick-swap ethanfel/ComfyUI-MiniMaxH3-Context-Loop \
+            Adudeguyman/ComfyUI-Fantastic-MiniMaxH3-PromptBuilder D3voz/comfyui-websocket-reconnect-fix; do
+  name=${repo#*/}
+  if [ -d "$name" ]; then git -C "$name" pull -q --ff-only || true; else git clone -q --depth 1 "https://github.com/$repo.git"; fi
+done
+"$PY" -m pip install -q -r ComfyUI-VideoHelperSuite/requirements.txt -r ComfyUI-KJNodes/requirements.txt -r ComfyUI-Fantastic-MiniMaxH3-PromptBuilder/requirements.txt
+
+echo "== Models (about 61 GB; SAM is not needed with a mask video)"
+download() { # folder, Hugging Face repo, path in the repo
+  local dir="$COMFY/models/$1" file; file=$(basename "$3")
+  mkdir -p "$dir"
+  if [ -f "$dir/$file" ]; then echo "   have $file"; return; fi
+  echo "   $file"
+  curl -fL --retry 5 -C - ${HF_TOKEN:+-H "Authorization: Bearer $HF_TOKEN"} -o "$dir/$file.part" "https://huggingface.co/$2/resolve/main/$3"
+  mv "$dir/$file.part" "$dir/$file"
+}
+download diffusion_models Comfy-Org/MiniMax-H3 diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors
+download loras Kijai/MiniMax-H3-experimental loras/minimax_h3_DMAD_4step_full_lora_avg_rank_39_bf16.safetensors
+# The app's default H3 text encoder is an int4 file with no official download; this is Comfy-Org's int8 one.
+# Choose it in the app under Advanced -> Model components -> text encoder.
+download text_encoders Comfy-Org/MiniMax-H3 text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors
+download text_encoders Comfy-Org/Qwen3-VL text_encoders/qwen3vl_8b_int8_convrot.safetensors
+download vae Comfy-Org/MiniMax-H3 vae/minimax_h3_video_vae_int8_convrot.safetensors
+download vae Comfy-Org/MiniMax-H3 vae/minimax_h3_audio_vae_fp32.safetensors
+
+echo "== Node.js 22"
+if ! node -e 'process.exit(+process.versions.node.split(".")[0] >= 22 ? 0 : 1)' 2>/dev/null; then
+  tarball=$(curl -fsSL https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt | grep -o 'node-v22[^ ]*-linux-x64.tar.xz' | head -1)
+  mkdir -p "$NODE_DIR"
+  curl -fsSL "https://nodejs.org/dist/latest-v22.x/$tarball" | tar -xJ -C "$NODE_DIR" --strip-components=1
+fi
+node -v
+
+echo "== Openjutsu app"
+if [ -d "$APP/.git" ]; then git -C "$APP" pull -q --ff-only; else git clone -q -b manual-mask https://github.com/Xiatis/openjutsu.git "$APP"; fi
+cd "$APP"
+if [ ! -f .env.local ]; then
+  cp .env.example .env.local
+  sed -i "s/^OPENJUTSU_PASSWORD=.*/OPENJUTSU_PASSWORD=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')/" .env.local
+fi
+npm ci --no-audit --no-fund
+npm run build
+
+echo "== comfy-api-proxy"
+[ -x "$PROXY_VENV/bin/python" ] || python3 -m venv "$PROXY_VENV"
+"$PROXY_VENV/bin/python" -m pip install -q comfy-api-proxy==0.1.6
+"$PROXY_VENV/bin/python" "$APP/patch_proxy.py"
+
+echo
+if comfy_has H3OneClickSwapPlan; then
+  start
+else
+  echo "Installed. Now restart ComfyUI so it loads the new custom nodes, then run: bash $0 start"
+fi
