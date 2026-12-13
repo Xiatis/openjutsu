@@ -14,6 +14,7 @@ W=/workspace
 APP=$W/openjutsu
 NODE_DIR=$W/node
 PROXY_VENV=$W/.venv-proxy
+SYSTEM_PY=$(command -v python3)  # before PATH puts the proxy's venv first
 export PATH="$NODE_DIR/bin:$PROXY_VENV/bin:$PATH"
 
 COMFY="${COMFY:-}"
@@ -32,7 +33,7 @@ if [ -z "$COMFY" ] || [ ! -f "$COMFY/main.py" ]; then echo "ComfyUI not found. R
 PY="${PY:-}"
 if [ -z "$PY" ]; then
   for p in "$COMFY/venv/bin/python" "$COMFY/.venv/bin/python" $W/venv/bin/python $W/.venv/bin/python; do [ -x "$p" ] && PY=$p && break; done
-  PY=${PY:-python3}
+  PY=${PY:-$SYSTEM_PY}
 fi
 
 comfy_has() { curl -s -m 10 "http://127.0.0.1:8188/object_info/$1" | grep -q "\"$1\""; }
@@ -110,13 +111,9 @@ npm ci --no-audit --no-fund
 npm run build
 
 echo "== comfy-api-proxy"
-[ -x "$PROXY_VENV/bin/python" ] || python3 -m venv "$PROXY_VENV"
+[ -x "$PROXY_VENV/bin/python" ] || "$SYSTEM_PY" -m venv "$PROXY_VENV"
 "$PROXY_VENV/bin/python" -m pip install -q comfy-api-proxy==0.1.6
 "$PROXY_VENV/bin/python" "$APP/patch_proxy.py"
 
 echo
-if comfy_has H3OneClickSwapPlan; then
-  start
-else
-  echo "Installed. Now restart ComfyUI so it loads the new custom nodes, then run: bash $0 start"
-fi
+start
