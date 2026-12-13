@@ -7,10 +7,21 @@
 #     bash /workspace/setup.sh start
 #
 # Everything goes under /workspace. Running it again skips finished downloads and clones.
+# On a network volume (it cannot chmod, so git, pip and npm fail there) only the models and the app's password go
+# on the volume; the code is installed on the pod's own disk, so on every new pod run the full command again
+# (a few minutes, nothing big is downloaded).
 # The app listens on port 3000 with a password; expose HTTP port 3000 in the pod settings and open it from Connect.
 set -euo pipefail
 
-W=/workspace
+VOL=/workspace
+W=$VOL
+MODELS=
+if ! (touch $VOL/.chmod-test && chmod 644 $VOL/.chmod-test) 2>/dev/null; then
+  W=/root/openjutsu-pod
+  MODELS=$VOL/models
+fi
+rm -f $VOL/.chmod-test
+mkdir -p $W
 APP=$W/openjutsu
 NODE_DIR=$W/node
 PROXY_VENV=$W/.venv-proxy
@@ -28,6 +39,12 @@ if [ -z "$COMFY" ] && [ "${1:-}" != "start" ]; then
   NEW_COMFY=1
 fi
 if [ -z "$COMFY" ] || [ ! -f "$COMFY/main.py" ]; then echo "ComfyUI not found. Run again as: COMFY=/path/to/ComfyUI bash $0"; exit 1; fi
+if [ -n "$MODELS" ] && [ ! -L "$COMFY/models" ]; then
+  echo "== Models folder on the network volume: $MODELS"
+  mkdir -p "$MODELS"
+  rm -rf "$COMFY/models"
+  ln -s "$MODELS" "$COMFY/models"
+fi
 
 # ComfyUI's own Python, for the custom nodes' requirements.
 PY="${PY:-}"
@@ -109,8 +126,10 @@ echo "== Openjutsu app"
 if [ -d "$APP/.git" ]; then git -C "$APP" pull -q --ff-only; else git clone -q -b manual-mask https://github.com/Xiatis/openjutsu.git "$APP"; fi
 cd "$APP"
 if [ ! -f .env.local ]; then
+  # The password is kept on the volume, so it stays the same on every new pod.
+  [ -s $VOL/.openjutsu-password ] || head -c 18 /dev/urandom | base64 | tr -d '/+=' > $VOL/.openjutsu-password
   cp .env.example .env.local
-  sed -i "s/^OPENJUTSU_PASSWORD=.*/OPENJUTSU_PASSWORD=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')/" .env.local
+  sed -i "s/^OPENJUTSU_PASSWORD=.*/OPENJUTSU_PASSWORD=$(cat $VOL/.openjutsu-password)/" .env.local
 fi
 npm ci --no-audit --no-fund
 npm run build
