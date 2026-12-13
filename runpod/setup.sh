@@ -46,8 +46,11 @@ start() {
     for _ in $(seq 120); do curl -s -m 5 -o /dev/null http://127.0.0.1:8188/system_stats && break; sleep 5; done
   fi
   comfy_has H3OneClickSwapPlan || { echo "ComfyUI on 127.0.0.1:8188 is not running or has not loaded the custom nodes yet. Restart ComfyUI, then run: bash $0 start"; exit 1; }
+  # Next names its server process "next-server", not "next start": stop both, and wait until port 3000 is free,
+  # or the new app cannot listen and the old one keeps serving the old code.
   pkill -f "comfy-api-proxy run" 2>/dev/null || true
-  pkill -f "next start" 2>/dev/null || true
+  pkill -f "next-server|next start" 2>/dev/null || true
+  for _ in $(seq 30); do ss -ltn | grep -q ":3000 " || break; sleep 1; done
   nohup comfy-api-proxy run --max-upload-mb 500 > $W/proxy.log 2>&1 &
   cd "$APP"
   nohup npx next start --hostname 0.0.0.0 -p 3000 > $W/openjutsu.log 2>&1 &
