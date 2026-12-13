@@ -85,9 +85,10 @@ download() { # folder, Hugging Face repo, path in the repo
 }
 download diffusion_models Comfy-Org/MiniMax-H3 diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors
 download loras Kijai/MiniMax-H3-experimental loras/minimax_h3_DMAD_4step_full_lora_avg_rank_39_bf16.safetensors
-# The app's default H3 text encoder is an int4 file with no official download; this is Comfy-Org's int8 one.
-# Choose it in the app under Advanced -> Model components -> text encoder.
+# The app's default H3 text encoder is an int4 file with no official download: Comfy-Org's int8 one answers to that
+# name too (ComfyUI reads the quantization from the file, not its name), so the default works without a setting.
 download text_encoders Comfy-Org/MiniMax-H3 text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors
+ln -sf qwen3vl_32b_minimax_h3_int8_convrot.safetensors "$COMFY/models/text_encoders/qwen3vl_32b_minimax_h3_int4_convrot.safetensors"
 download text_encoders Comfy-Org/Qwen3-VL text_encoders/qwen3vl_8b_int8_convrot.safetensors
 download vae Comfy-Org/MiniMax-H3 vae/minimax_h3_video_vae_int8_convrot.safetensors
 download vae Comfy-Org/MiniMax-H3 vae/minimax_h3_audio_vae_fp32.safetensors
