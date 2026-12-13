@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Openjutsu (mask-video fork) on a RunPod pod that already runs ComfyUI on port 8188.
+# Openjutsu (mask-video fork) on a RunPod pod (RunPod PyTorch template, or one that already has ComfyUI).
 #
-#   1. Install (custom nodes, models, Node.js, the proxy, the app):
-#        curl -fsSL https://raw.githubusercontent.com/Xiatis/openjutsu/manual-mask/runpod/setup.sh -o /workspace/setup.sh && bash /workspace/setup.sh
-#   2. Restart ComfyUI so it loads the new custom nodes (the script says when).
-#   3. Start the proxy and the app (also after every pod restart):
-#        bash /workspace/setup.sh start
+#   Install everything (ComfyUI if missing, custom nodes, models, Node.js, the proxy, the app) and start it:
+#     mkdir -p /workspace && curl -fsSL https://raw.githubusercontent.com/Xiatis/openjutsu/manual-mask/runpod/setup.sh -o /workspace/setup.sh && bash /workspace/setup.sh
+#   Start again after a pod restart (with a volume disk, nothing is downloaded again):
+#     bash /workspace/setup.sh start
 #
-# Everything goes under /workspace, so it survives pod restarts. Running it again skips finished downloads and clones.
+# Everything goes under /workspace. Running it again skips finished downloads and clones.
 # The app listens on port 3000 with a password; expose HTTP port 3000 in the pod settings and open it from Connect.
 set -euo pipefail
 
@@ -21,6 +20,12 @@ COMFY="${COMFY:-}"
 if [ -z "$COMFY" ]; then
   for d in $W/ComfyUI $W/comfyui /ComfyUI /comfyui; do [ -f "$d/main.py" ] && COMFY=$d && break; done
 fi
+if [ -z "$COMFY" ] && [ "${1:-}" != "start" ]; then
+  echo "== ComfyUI (not found, installing the latest into $W/ComfyUI)"
+  git clone -q --depth 1 https://github.com/comfyanonymous/ComfyUI.git $W/ComfyUI
+  COMFY=$W/ComfyUI
+  NEW_COMFY=1
+fi
 if [ -z "$COMFY" ] || [ ! -f "$COMFY/main.py" ]; then echo "ComfyUI not found. Run again as: COMFY=/path/to/ComfyUI bash $0"; exit 1; fi
 
 # ComfyUI's own Python, for the custom nodes' requirements.
@@ -33,6 +38,12 @@ fi
 comfy_has() { curl -s -m 10 "http://127.0.0.1:8188/object_info/$1" | grep -q "\"$1\""; }
 
 start() {
+  # Start ComfyUI when nothing answers on 8188 (a template's own ComfyUI is left alone).
+  if ! curl -s -m 5 -o /dev/null http://127.0.0.1:8188/system_stats; then
+    (cd "$COMFY" && nohup "$PY" main.py --listen 127.0.0.1 --port 8188 > $W/comfyui.log 2>&1 &)
+    echo "Starting ComfyUI (log: $W/comfyui.log)..."
+    for _ in $(seq 120); do curl -s -m 5 -o /dev/null http://127.0.0.1:8188/system_stats && break; sleep 5; done
+  fi
   comfy_has H3OneClickSwapPlan || { echo "ComfyUI on 127.0.0.1:8188 is not running or has not loaded the custom nodes yet. Restart ComfyUI, then run: bash $0 start"; exit 1; }
   pkill -f "comfy-api-proxy run" 2>/dev/null || true
   pkill -f "next start" 2>/dev/null || true
@@ -48,6 +59,10 @@ start() {
 if [ "${1:-}" = "start" ]; then start; exit 0; fi
 
 echo "== ComfyUI: $COMFY (Python: $PY)"
+# Keep the image's CUDA build of PyTorch: no requirements file may swap it for another build.
+"$PY" -m pip freeze | grep -iE '^(torch|torchvision|torchaudio)==' > $W/torch-constraints.txt || true
+export PIP_CONSTRAINT=$W/torch-constraints.txt PIP_BREAK_SYSTEM_PACKAGES=1
+[ -z "${NEW_COMFY:-}" ] || "$PY" -m pip install -q -r "$COMFY/requirements.txt"
 
 echo "== Custom nodes"
 cd "$COMFY/custom_nodes"
